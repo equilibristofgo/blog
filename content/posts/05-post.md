@@ -6,7 +6,7 @@ draft: false
 
 ![Cómo un LLM Local 7B Programa Go sin Alucinar: 11 Guardarraíles + MCP](/blog/images/05-post/miniatura_video5_1280x720.png)
 
-> 🎬 **Vídeo del episodio:** *(pendiente de pegar URL de YouTube tras la subida)*  
+> 🎬 **Vídeo del episodio en YouTube:** [Cómo un LLM Local 7B Programa Go sin Alucinar: 11 Guardarraíles + MCP](https://youtu.be/I6TICG51Ymo)  
 > 📦 **Código oficial del servidor MCP:** [github.com/equilibristofgo/gojig](https://github.com/equilibristofgo/gojig)  
 > 🧪 **Las 11 demos autocontenidas de Go:** [github.com/equilibristofgo/sandbox/tree/main/15_golang_tools](https://github.com/equilibristofgo/sandbox/tree/main/15_golang_tools)
 
