@@ -1,149 +1,114 @@
 ---
-title: "Fifth Lightning Talk: Agente Neuro-Simbólico en Go: MCP, Modelos de Decisión y Guardarraíles Deterministas"
-date: 2026-03-01T19:00:00+01:00
-draft: true
+title: "Sesión 05: Cómo un LLM Local 7B Programa Go sin Alucinar — 11 Guardarraíles + MCP (gojig)"
+date: 2026-12-06T11:00:00+01:00
+draft: false
 ---
 
-# Sesión 05: Agente Neuro-Simbólico en Go: MCP, Modelos de Decisión y Guardarraíles Deterministas
+![Cómo un LLM Local 7B Programa Go sin Alucinar: 11 Guardarraíles + MCP](/blog/images/05-post/miniatura_video5_1280x720.png)
 
-En la sesión anterior ([Sesión 04: Go & Machine Learning](https://equilibristofgo.github.io/blog/posts/04-post/)) exploramos desde los cimientos matemáticos de una neurona artesanal hasta la inferencia en tiempo real a 60 FPS con Ebiten y el salto al silicio libre en procesadores RISC-V con ensamblador RVV 1.0.
+> 🎬 **Vídeo del episodio:** *(pendiente de pegar URL de YouTube tras la subida)*  
+> 📦 **Código oficial del servidor MCP:** [github.com/equilibristofgo/gojig](https://github.com/equilibristofgo/gojig)  
+> 🧪 **Las 11 demos autocontenidas de Go:** [github.com/equilibristofgo/sandbox/tree/main/15_golang_tools](https://github.com/equilibristofgo/sandbox/tree/main/15_golang_tools)
 
-En esta quinta entrega damos el salto al siguiente gran reto de la ingeniería moderna: **¿Cómo construir un agente de desarrollo autónomo que no delire, no rompa interfaces y no despilfarre cientos de miles de tokens leyendo repositorios a ciegas?**
+En la sesión anterior ([Sesión 04: Go & Machine Learning](https://equilibristofgo.github.io/blog/posts/04-post/)) bajamos al barro con tensores nativos, Ebiten a 60 FPS y ensamblador RISC-V. En esta quinta entrega nos enfrentamos al gran reto del desarrollo asistido por IA:
 
-Hoy desgranamos el proyecto desarrollado en `sandbox/golang/mpc`: un **Agente Neuro-Simbólico** escrito 100% en Go que combina el protocolo **MCP (Model Context Protocol)**, modelos locales de decisión (**Clef-Flash**), modelos generadores (**Qwen-Coder** en GPU Intel Arc) y la incomparable batería de análisis estático del compilador de Go.
+**¿Puede un modelo local pequeño (7B parámetros en 12 GB de VRAM) escribir Go de producción sin alucinar, sin romper contratos y sin despilfarrar tokens?**
 
----
-
-## 1. El Problema de los Agentes de Código Actuales: La Fuerza Bruta No Escala
-
-La mayoría de herramientas actuales de IA (Cursor, Devin, Claude Engineer) siguen un enfoque de fuerza bruta:
-1. Vuelcan decenas de archivos completos en una ventana de contexto gigantesca (100k - 200k tokens).
-2. Piden al LLM que reescriba el archivo entero para cambiar 3 líneas de código.
-3. El LLM introduce sutiles errores de sintaxis, rompe firmas de interfaces, pierde imports o intenta silenciar variables no usadas con el infame identificador en blanco `_`.
-4. El coste por cada feature menor se dispara en latencia y factura de API.
-
-En **Equilibristas de Golang** buscamos el equilibrio: **la IA solo debe intervenir donde la computación determinista no llega**. Si el compilador de Go, el servidor de lenguaje (`gopls`), el analizador SSA (`nilness`) o el depurador (`dlv`) pueden resolver o acotar un problema en 0 milisegundos y 0 tokens, el LLM jamás debería ser consultado.
+La respuesta corta es **sí, pero no por fuerza bruta, sino rodeándolo de un arnés determinista en Go puro**.
 
 ---
 
-## 2. Arquitectura Neuro-Simbólica: Sistema 1 + Sistema 2 + Context Provider
+## 1. Harnesses de pago vs. Trabajar contra APIs abiertas
 
-Inspirado en la teoría cognitiva de Daniel Kahneman (*Pensar rápido, pensar despacio*), el agente divide la inteligencia en tres capas bien diferenciadas:
+Si utilizas harnesses comerciales como **Antigravity**, **Cursor** o **Claude Code**, toda la maquinaria de contexto, edición y verificación ya viene empaquetada de fábrica.
 
-```
-[ Objetivo del Usuario ]
-          │
-          ▼
-   ┌──────────────┐
-   │  CLEF-FLASH  │ ──> Sistema 1: Decisión rápida (~100ms, bajo coste).
-   └──────────────┘     Clasifica intención (¿Es rename? ¿Requiere tests? ¿Qué símbolos?).
-          │
-          ▼
-   ┌──────────────┐
-   │  GOPLS MCP   │ ──> Context Provider Determinista (AST exacto de Go).
-   └──────────────┘     Localiza target entity, referencias y blast radius sin tokens.
-          │
-          ▼
-   ┌──────────────┐
-   │ TRANSACTION  │ ──> Snapshot en memoria + Git Stash automático.
-   └──────────────┘
-          │
-          ▼
-   ┌──────────────┐
-   │  QWEN-CODER  │ ──> Sistema 2: Generación Quirúrgica (Search-Replace Diffs).
-   │   O HUMANO   │     Corriendo en GPU Intel Arc B580 con OpenVINO (o Developer con -human).
-   └──────────────┘
-          │
-          ▼
-   ┌──────────────────────────────────────────────────────────┐
-   │         BATERÍA DETERMINISTA DE GUARDARRAÍLES GO         │
-   │  1. gopls (Diagnósticos de Compilación + DAG Topológico) │
-   │  2. go vet (copylocks, lostcancel, sync/atomic)          │
-   │  3. go/ssa nilness (Detección de punteros nulos en grafo)│
-   │  4. fieldalignment (Optimización de padding de structs)  │
-   │  5. go test -race (Detector de condiciones de carrera)   │
-   │  6. Delve dlv rpc2 (Breakpoints efímeros ante fallos)    │
-   └──────────────────────────────────────────────────────────┘
-          │
-          ├──> [¿Errores?] ──> Bucle de autocorrección quirúrgico
-          │
-          ▼
-   [ ✅ Diagnósticos Limpios & Tests 100% Pasados -> Commit Git Convencional ]
-```
+Pero cuando decides trabajar **vía API** —ya sea contra un modelo local en tu propia gráfica (`OVMS`, `Ollama`, `llama.cpp`) o contra una API remota OpenAI-compatible— descubres rápido la realidad: **el LLM solo sabe generar texto**. No compila, no entiende el grafo real de tipos del paquete ni detecta condiciones de carrera.
+
+Ahí nace **[gojig](https://github.com/equilibristofgo/gojig)**: un servidor **MCP (Model Context Protocol)** abierto y escrito íntegramente en Go que actúa como factoría determinista detrás de cualquier IDE (`Continue.dev`, VS Code Web, etc.) y cualquier API.
 
 ---
 
-## 3. El Servidor MCP Nativo (`go-clef-agent -serve-mcp`)
+## 2. Las 11 Herramientas Deterministas de Go (El Embudo)
 
-El agente no solo funciona como CLI autónomo, sino que implementa nativamente la especificación JSON-RPC del **Model Context Protocol (MCP)** sobre `stdio`. Esto permite conectarlo directamente a entornos como **Continue.dev**, **Cursor** o **Roo Code**.
+En lugar de gastar tokens pidiéndole al LLM que "revise si compila" o que "arregle imports", `gojig` delega todo lo verificable al toolchain nativo de Go. En el repositorio [15_golang_tools](https://github.com/equilibristofgo/sandbox/tree/main/15_golang_tools) tienes **11 mini-proyectos autocontenidos** (rojo → verde) que demuestran cada pieza por separado:
 
-### Herramientas MCP Expuestas:
-1. **`implement_go_feature`** *(Macro-Tool)*: Ejecuta el pipeline completo de extremo a extremo con reporte de telemetría.
-2. **`go_plan_impact`** *(Fase 1: Lectura)*: Calcula el impacto en el AST, referencias cruzadas y archivos afectados sin tocar una sola línea de código.
-3. **`go_apply_feature`** *(Fase 2: Generación)*: Genera parches quirúrgicos con tolerancia a variaciones de espacios en blanco (*fuzzy whitespace matching*) y formateo canónico con `goimports`.
-4. **`go_verify_and_autofix`** *(Fase 3: Autocorrección)*: Bucle cerrado de compilación, análisis estático y tests unitarios.
-5. **`go_debug_snapshot`** *(Fase 4: Inspección Runtime)*: Inyecta un breakpoint efímero no bloqueante con Delve en un test específico y extrae el árbol de variables locales y call stack en memoria.
+![Mapa de las 11 herramientas deterministas de Go](/blog/images/05-post/slide_resumen_gojig_1080p.png)
 
-### Streaming en Tiempo Real:
-Mediante las notificaciones `notifications/progress` y `$/progress`, el servidor MCP emite en streaming el porcentaje de avance, la etapa activa y los tokens consumidos directamente a la barra de estado del IDE.
-
----
-
-## 4. Guardarraíles Programáticos Nativos en Go (Zero-Token Verification)
-
-El núcleo de innovación del proyecto reside en [internal/agent/](https://github.com/equilibristofgo/sandbox/tree/main/golang/mpc/internal/agent), donde implementamos protecciones que superan ampliamente a las herramientas comerciales:
-
-1. **🧩 Satisfacción de Interfaces (`go/types.MissingMethod`):**
-   Si una modificación altera una interfaz, el agente intercepta el método faltante mediante el sistema de tipos de Go y genera el stub exacto con coste **0 tokens de LLM**.
-2. **🕵️ Cazador de Punteros Nulos SSA (`nilness`):**
-   Utilizando `golang.org/x/tools/go/analysis/passes/nilness`, analiza el grafo de control de flujo estático antes de lanzar los tests, interceptando desreferencias que causarían un `panic` en tiempo de ejecución.
-3. **📐 Optimización de Memoria en Structs (`fieldalignment`):**
-   Audita el alineamiento de memoria de 64 bits para eliminar padding innecesario y reducir la huella de memoria.
-4. **🚰 Detector de Fugas de Goroutines (`runtime.NumGoroutine`):**
-   Monitorea la creación y destrucción de goroutines durante la ejecución de los tests concurrentes, alertando si alguna goroutine queda huérfana bloqueada en un canal.
-5. **✏️ Refactorización Determinista con `gopls rename`:**
-   Si el modelo de decisión detecta que el objetivo es un simple renombrado de símbolo (`refactor_rename`), delega en `gopls` sobre todo el workspace con coste **0 tokens de Qwen**.
-6. **📦 Arquitectura Multi-Paquete con Ordenación Topológica (`04_clean_arch`):**
-   Construye el grafo acíclico dirigido (`DAG`) de dependencias entre paquetes (`domain -> repo -> service`) y extrae los contratos exportados (`skeleton.go`) para que las capas superiores compilen a la primera pasada.
-7. **🏎️ Detección de Condiciones de Carrera (`-race`):**
-   Ejecuta `go test -race` y, ante colisiones concurrentes, guía la reparación hacia primitivas atómicas (`sync/atomic`) o exclusión mutua.
-8. **🐞 Diagnóstico con Delve (`dlv rpc2`):**
-   Si un test falla, Delve ejecuta el test compilado con un breakpoint efímero de un solo disparo, capturando los valores exactos de los parámetros en el momento del fallo sin dejar procesos colgados.
+| # | Herramienta | Qué resuelve a 0 tokens | Demo |
+|---|---|---|---|
+| **01** | **`gopls` (LSP)** | Ubicación exacta de símbolos, referencias y `rename` sin leer el repo entero. | [01_gopls_lsp](https://github.com/equilibristofgo/sandbox/tree/main/15_golang_tools/01_gopls_lsp) |
+| **02** | **`go/ast` & `go/types`** | Validación estática de interfaces (`MissingMethod`) y stubs automáticos. | [02_ast_and_types](https://github.com/equilibristofgo/sandbox/tree/main/15_golang_tools/02_ast_and_types) |
+| **03** | **`goimports` & `gofmt`** | Imports y formato canónico garantizados tras cada parche. | [03_goimports_gofmt](https://github.com/equilibristofgo/sandbox/tree/main/15_golang_tools/03_goimports_gofmt) |
+| **04** | **`go vet`** | Detecta copias de `sync.Mutex`, `context.CancelFunc` perdidos y bugs clásicos. | [04_go_vet](https://github.com/equilibristofgo/sandbox/tree/main/15_golang_tools/04_go_vet) |
+| **05** | **`go/ssa` + `nilness`** | Análisis de flujo SSA para cazar desreferencias `nil` antes de ejecutar nada. | [05_ssa_nilness](https://github.com/equilibristofgo/sandbox/tree/main/15_golang_tools/05_ssa_nilness) |
+| **06** | **`fieldalignment`** | Reordena campos de `struct` para eliminar padding desperdiciado en 64 bits. | [06_fieldalignment](https://github.com/equilibristofgo/sandbox/tree/main/15_golang_tools/06_fieldalignment) |
+| **07** | **`-race` & `goleak`** | Caza data races y fugas de goroutines en código concurrente. | [07_race_and_goleak](https://github.com/equilibristofgo/sandbox/tree/main/15_golang_tools/07_race_and_goleak) |
+| **08** | **Delve (`dlv`)** | Depuración real con inspección de stack y variables cuando un test falla. | [08_delve_debug](https://github.com/equilibristofgo/sandbox/tree/main/15_golang_tools/08_delve_debug) |
+| **09** | **`ruleguard` (.clef)** | "Paredes" de arquitectura ejecutables (ej. prohibir `switch d.Kind` donde debe ir Strategy). | [09_ruleguard_walls](https://github.com/equilibristofgo/sandbox/tree/main/15_golang_tools/09_ruleguard_walls) |
+| **10** | **Gremlins** | *Mutation testing*: muta tu código para demostrar que tus tests realmente prueban algo. | [10_gremlins_mutation](https://github.com/equilibristofgo/sandbox/tree/main/15_golang_tools/10_gremlins_mutation) |
+| **11** | **`-fuzz` & Escape** | Millones de entradas mutadas en segundos + análisis de escapes al heap (`-gcflags=-m`). | [11_fuzz_and_escape](https://github.com/equilibristofgo/sandbox/tree/main/15_golang_tools/11_fuzz_and_escape) |
 
 ---
 
-## 5. El Modo "LLM Humano" (0 Tokens de Inferencia)
+## 3. Rayos X del Tráfico Real: `IDE → API #1 → MCP → [Go ↔ API #2] → IDE`
 
-Una de las características más sorprendentes es el flag `-human`:
-```bash
-./bin/go-clef-agent -workspace ./sandboxes/01_task_service -human -goal "Añadir campo Priority en Task"
-```
-En este modo, el agente prepara quirúrgicamente la mesa de trabajo:
-1. `Clef-Flash` y `gopls` localizan el archivo objetivo y los esqueletos de tipos.
-2. Se genera el archivo `.clef_human_prompt.md` con las instrucciones precisas y enlaces directos.
-3. El agente se pausa esperando tu intervención.
-4. El programador humano escribe las líneas en su IDE y pulsa `[ENTER]`.
-5. El agente aplica `goimports`, calcula el diff exacto, corre toda la batería (`gopls` + `go vet` + `nilness` + `race`) y genera el commit transaccional.
-6. **Resultado:** Una sesión completa de desarrollo asistido con **0 tokens consumidos de Qwen**.
+En la demo en vivo dentro de **VS Code Web + Continue.dev**, partimos de un `duck.go` casi vacío (6 líneas) y pedimos implementar el patrón *Strategy* con `gojig`. En menos de un minuto aparecen **50 líneas de Go idiomático verificadas en verde**.
+
+¿Qué ha pasado exactamente por debajo? Aquí está la separación de responsabilidades que hace que funcione incluso con un modelo de 7B:
+
+### Evidencia 1/3 · Continue.dev ↔ `ovms-tool-proxy` (:8001)
+Muchos modelos locales de 7B devuelven las llamadas a herramientas como texto JSON dentro de `content` en vez de en el campo estándar `tool_calls`. Nuestro proxy en Go (`ovms-tool-proxy`) promociona ese bloque al vuelo y valida su esquema en CPU (**0 MB de VRAM extra**) antes de dejárselo ejecutar al IDE:
+
+![Tráfico real en ovms-tool-proxy](/blog/images/05-post/slide_json_proxy_1080p.png)
+
+### Evidencia 2/3 · Por dentro de `gojig`: *"0 tokens… ¡hasta que falla!"*
+Una vez Continue lanza `gojig -serve-mcp`, el binario en Go toma el volante y orquesta su propio bucle interno contra la API del LLM:
+
+1. **`[0 TOKENS]`** `gopls` + AST ubican `duck.go` y extraen el contrato real de `duck_test.go`.
+2. **`[API LLM #2]`** El propio MCP llama por HTTP a `/v1/chat/completions` enviando *solo* ese contexto mínimo para que el LLM genere el parche Go.
+3. **`[0 TOKENS]`** Se aplica el parche (`patch.go` + `goimports` + `gofmt`) y pasa la cascada de guardarraíles (`gopls`, `go vet`, `ruleguard`, `go test -race`).
+4. **`[SI FALLA → RETRY API]`** Si cualquier guardarraíl salta en rojo, `gojig` rebota el **error exacto del compilador o test** a la API del LLM para corregir únicamente esa línea y vuelve a validar.
+
+![Logs internos reales de gojig MCP](/blog/images/05-post/slide_logs_internos_gojig_1080p.png)
+
+### Evidencia 3/3 · El contrato JSON-RPC 2.0 por `stdio`
+Para el IDE, toda esa complejidad queda encapsulada detrás de un contrato mínimo: entra una línea con la intención de negocio y sale un resultado verificado en verde.
+
+![Contrato JSON-RPC 2.0 entre Continue y gojig](/blog/images/05-post/slide_json_mcp_1080p.png)
+
+> **La moraleja arquitectónica:** el LLM y el IDE son intercambiables; el **Embudo determinista en Go** es tu activo permanente.
 
 ---
 
-## 6. Visualización y Animación ASCII: La Ventana al Protocolo MCP
+## 4. Escalado Real y la Lección Honesta de los 12 GB de VRAM
 
-Para el vídeo que acompañará a este artículo, exploraremos una técnica visual única: **animaciones ASCII retro-terminal a 60 FPS** para observar el comportamiento interno del protocolo MCP y la máquina de estados del agente:
+Con esta misma arquitectura hemos validado:
+- **Los 12 patrones de *Head First Design Patterns*** con 0 falsos positivos.
+- Dos aplicaciones multi-paquete reales (**Pet Clinic** y **Online Store** con 20 compradores concurrentes bajo `-race` y 100% en *Gremlins*).
+- **-92% de gasto de tokens** al inyectar únicamente contratos exportados entre paquetes hermanos.
 
-* **TUI Dinámica en Go (Charmbracelet Bubbletea + VHS):**
-  Un panel triple con tráfico JSON-RPC en tiempo real, el DAG de paquetes iluminándose en caracteres ASCII y el volcado de memoria de Delve.
-* **Escena Remotion CRT / Retro-Phosphor:**
-  Renderizado en 1080p simulando un monitor de fósforo verde o ámbar con scanlines, tecleo mecánico sincronizado con la locución y efectos de sonido de protocolo.
+Y la lección más honesta sobre hardware real (**Intel Arc B580 de 12 GB**): probamos a subir a **Qwen 2.5 Coder 14B INT4** solo (apagando el modelo auxiliar), pero en sesiones encadenadas saltaba `CL_OUT_OF_RESOURCES` en OpenCL. El ganador indiscutible del día a día en 12 GB es **`qwen2.5-coder:7b` (`4.2 GB`)** arropado por las 11 herramientas de Go.
+
+### Las 3 redes de seguridad contra bucles infinitos
+1. **Parches tolerantes (`patch.go`):** soporta pequeñas variaciones de espaciado e inserciones limpias sin sobreescribir el archivo entero.
+2. **Stagnation Breaker:** si el mismo error de compilación o test se repite dos rondas seguidas, corta el bucle en seco.
+3. **Transacciones Git con rollback:** si no se alcanza el 100% en verde, el repositorio vuelve intacto a su estado inicial.
 
 ---
 
-## 7. Recursos y Código Fuente
+## 5. Stack Utilizado y Próximo Episodio
 
-* 📂 **Código completo del Agente Neuro-Simbólico:**  
-  [sandbox/golang/mpc](https://github.com/equilibristofgo/sandbox/tree/main/golang/mpc)
-* 🧪 **Plan de Pruebas para Humanos (Paso a Paso):**  
-  [PLAN_DE_PRUEBAS_PARA_HUMANOS.md](https://github.com/equilibristofgo/sandbox/blob/main/golang/mpc/PLAN_DE_PRUEBAS_PARA_HUMANOS.md)
-* 📜 **Normas de la Comunidad y Código de Conducta:**  
-  [CODE_OF_CONDUCT.md](https://github.com/equilibristofgo/blog/blob/main/CODE_OF_CONDUCT.md)
+- **GPU:** Intel Arc B580 (12 GB VRAM)
+- **Inferencia:** OpenVINO Model Server (`OVMS`) sirviendo `qwen2.5-coder:7b` INT4
+- **Proxy + Validación en CPU:** `ovms-tool-proxy` (`:8001`, 0 MB VRAM extra)
+- **IDE + Cliente MCP:** VS Code Web + `Continue.dev` + `gojig -serve-mcp`
+
+En el **Episodio 06** abriremos la **Parte 2**: migración a `llama.cpp` con **Vulkan** en 12 GB de VRAM y evaluadores ligeros en CPU como **Ranger-Mini 0.6B**.
+
+---
+
+## Recursos
+
+- 📂 **Servidor MCP y arnés determinista:** [github.com/equilibristofgo/gojig](https://github.com/equilibristofgo/gojig)
+- 🧪 **Las 11 demos autocontenidas de Go:** [github.com/equilibristofgo/sandbox/tree/main/15_golang_tools](https://github.com/equilibristofgo/sandbox/tree/main/15_golang_tools)
+- 📜 **Código de conducta de la comunidad:** [CODE_OF_CONDUCT.md](https://github.com/equilibristofgo/blog/blob/main/CODE_OF_CONDUCT.md)
